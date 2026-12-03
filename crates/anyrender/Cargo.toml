@@ -1,9 +1,8 @@
 [package]
 name = "anyrender"
 description = "2D Canvas abstraction"
-version = "0.14.0"
+version = "0.15.1"
 documentation = "https://docs.rs/anyrender"
-homepage.workspace = true
 repository.workspace = true
 license.workspace = true
 edition.workspace = true
@@ -14,9 +13,11 @@ serde = [
   "dep:serde",
   "kurbo/serde",
   "peniko/serde",
+  "image_filters_types/serde",
 ]
 
 [dependencies]
+image_filters_types = { workspace = true }
 kurbo = { workspace = true }
 peniko = { workspace = true }
 raw-window-handle = { workspace = true }
