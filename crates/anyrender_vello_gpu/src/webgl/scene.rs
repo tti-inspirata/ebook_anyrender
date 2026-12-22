@@ -1,15 +1,17 @@
 //! WebGL-compatible [`PaintScene`] implementation for [`vello_gpu::Scene`].
 
 use anyrender::{
-    AntiAliasing, Filter, Glyph, MaskMode, NormalizedCoord, Paint, PaintRef, PaintScene,
-    RenderContext,
+    AntiAliasing, Filter, Glyph, GlyphPixelSnap, MaskMode, NormalizedCoord, Paint, PaintRef,
+    PaintScene, RenderContext,
 };
 use glifo::FontEmbolden;
 use kurbo::{Affine, Diagonal2, Rect, Shape, Stroke};
 use peniko::{BlendMode, Color, Compose, Fill, FontData, Mix, StyleRef};
 use vello_common::paint::PaintType;
 
-use crate::common::{DEFAULT_TOLERANCE, ImageCache, LayerKind, supports_glyph_caching};
+use crate::common::{
+    DEFAULT_TOLERANCE, ImageCache, LayerKind, multiply_paint_alpha, supports_glyph_caching,
+};
 use anyrender::ResourceId;
 use peniko::ImageBrush;
 use vello_common::TextureId;
@@ -397,7 +399,7 @@ impl PaintScene for WebGlScenePainter<'_> {
         &'a mut self,
         font: &'a FontData,
         font_size: f32,
-        hint: bool,
+        pixel_snap: GlyphPixelSnap,
         normalized_coords: &'a [NormalizedCoord],
         embolden: kurbo::Vec2,
         style: impl Into<StyleRef<'a>>,
@@ -408,6 +410,10 @@ impl PaintScene for WebGlScenePainter<'_> {
         glyphs: impl Iterator<Item = Glyph> + Clone,
         anti_aliasing: AntiAliasing,
     ) {
+        if brush_alpha <= 0.0 || brush_alpha.is_nan() {
+            return;
+        }
+        let brush_alpha = brush_alpha.min(1.0);
         let paint: PaintRef<'a> = paint.into();
         if let anyrender::Paint::Pattern(pattern) = paint {
             let cull_rect = self.cull_rect();
@@ -416,7 +422,7 @@ impl PaintScene for WebGlScenePainter<'_> {
                 pattern,
                 font,
                 font_size,
-                hint,
+                pixel_snap,
                 normalized_coords,
                 embolden,
                 style,
@@ -428,15 +434,18 @@ impl PaintScene for WebGlScenePainter<'_> {
             );
             return;
         }
-        let paint = self.convert_paint(paint);
+        let paint = multiply_paint_alpha(self.convert_paint(paint), brush_alpha);
         self.scene.set_paint(paint);
         self.scene.set_transform(transform);
 
         self.scene
             .set_aliasing_threshold((!anti_aliasing.is_enabled()).then_some(127));
+        // glifo snaps atlas-cached and hinted glyphs to whole pixels vertically.
         let glyph_caching = anti_aliasing.is_enabled()
+            && pixel_snap.snaps_baseline()
             && self.glyph_caching
             && supports_glyph_caching(transform, glyph_transform);
+        let hint = pixel_snap.hints();
         let style: StyleRef<'a> = style.into();
         match style {
             StyleRef::Fill(fill) => {
